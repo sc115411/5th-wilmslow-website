@@ -22,7 +22,32 @@
     <div class="form-row"><label for="email">Email address</label><input id="email" type="email" autocomplete="username" placeholder="you@5thwilmslow.co" required></div>
     <div class="form-row"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
     <button class="button" type="submit">SIGN IN</button>
+    <div style="margin-top:14px"><a href="#forgot" onclick="showForgotPassword()" style="color:var(--purple);font-weight:800">Forgot your password?</a></div>
     <div id="loginMessage" class="message"></div>
+  </form>
+</div>
+
+<div id="forgotPanel" class="panel auth-box hidden">
+  <div class="eyebrow" style="color:var(--purple);font-weight:900;letter-spacing:2px;text-transform:uppercase">Password reset</div>
+  <h1>Reset your password</h1>
+  <p class="muted" style="margin-bottom:25px">Enter your staff email address and we'll send you a secure password reset link.</p>
+  <form id="forgotForm">
+    <div class="form-row"><label for="forgotEmail">Email address</label><input id="forgotEmail" type="email" autocomplete="email" placeholder="you@5thwilmslow.co" required></div>
+    <button class="button" type="submit">SEND RESET LINK</button>
+    <button class="button secondary" type="button" onclick="showLogin()">BACK TO LOGIN</button>
+    <div id="forgotMessage" class="message"></div>
+  </form>
+</div>
+
+<div id="recoveryPanel" class="panel auth-box hidden">
+  <div class="eyebrow" style="color:var(--purple);font-weight:900;letter-spacing:2px;text-transform:uppercase">Password reset</div>
+  <h1>Choose a new password</h1>
+  <p class="muted" style="margin-bottom:25px">Enter a new password for your staff account.</p>
+  <form id="recoveryForm">
+    <div class="form-row"><label for="newPassword">New password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="form-row"><label for="confirmPassword">Confirm new password</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></div>
+    <button class="button" type="submit">UPDATE PASSWORD</button>
+    <div id="recoveryMessage" class="message"></div>
   </form>
 </div>
 
@@ -104,6 +129,9 @@ const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let currentUser=null,currentProfile=null,currentArticle=null;
 
 function msg(id,text,error=false){const el=document.getElementById(id);el.textContent=text;el.className="message"+(error?" error":"")}
+function showLogin(){document.getElementById("loginPanel").classList.remove("hidden");document.getElementById("forgotPanel").classList.add("hidden");document.getElementById("recoveryPanel").classList.add("hidden");document.getElementById("email").focus()}
+function showForgotPassword(){document.getElementById("loginPanel").classList.add("hidden");document.getElementById("forgotPanel").classList.remove("hidden");document.getElementById("recoveryPanel").classList.add("hidden");document.getElementById("forgotEmail").value=document.getElementById("email").value.trim().toLowerCase();document.getElementById("forgotMessage").textContent="";document.getElementById("forgotEmail").focus()}
+function showRecovery(){document.getElementById("loginPanel").classList.add("hidden");document.getElementById("forgotPanel").classList.add("hidden");document.getElementById("recoveryPanel").classList.remove("hidden");document.getElementById("recoveryMessage").textContent=""}
 function slugify(s){return s.toLowerCase().trim().replace(/[^a-z0-9\s-]/g,"").replace(/\s+/g,"-").replace(/-+/g,"-").slice(0,200)+"-"+Date.now().toString(36)}
 function escapeHtml(v){const d=document.createElement("div");d.textContent=v||"";return d.innerHTML}
 function roleLabel(r){return ({pending:"Pending",admin:"Administrator",group_leader:"Group Leader",beavers_leader:"Beavers Leader",cubs_leader:"Cubs Leader",scouts_leader:"Scouts Leader"})[r]||r}
@@ -114,6 +142,29 @@ async function getProfile(){
  const {data,error}=await db.from("staff_profiles").select("user_id,username,email,display_name,role").eq("user_id",currentUser.id).single();
  if(error){console.error("Staff profile lookup failed:",error);return {__error:error.message};}
  if(!data)return null;return data;
+}
+async function sendPasswordReset(e){
+ e.preventDefault();msg("forgotMessage","Sending reset link...");
+ const email=document.getElementById("forgotEmail").value.trim().toLowerCase();
+ const redirectTo=window.location.origin+window.location.pathname;
+ const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo});
+ if(error){msg("forgotMessage","Could not send the reset link. Error code: E1003 · "+error.message,true);return}
+ msg("forgotMessage","If that email belongs to a staff account, a reset link has been sent. Check your inbox.");
+}
+async function updatePassword(e){
+ e.preventDefault();
+ const password=document.getElementById("newPassword").value;
+ const confirm=document.getElementById("confirmPassword").value;
+ if(password!==confirm){msg("recoveryMessage","The passwords do not match.",true);return}
+ if(password.length<8){msg("recoveryMessage","Please use at least 8 characters.",true);return}
+ msg("recoveryMessage","Updating password...");
+ const {error}=await db.auth.updateUser({password});
+ if(error){msg("recoveryMessage","Could not update the password: "+error.message,true);return}
+ await db.auth.signOut();
+ document.getElementById("recoveryForm").reset();
+ showLogin();
+ msg("loginMessage","Password updated successfully. You can now sign in.","success");
+ history.replaceState(null,"",window.location.pathname);
 }
 async function login(e){
  e.preventDefault();msg("loginMessage","Signing in...");
@@ -295,7 +346,10 @@ async function deleteCurrentArticle(id){
 function cancelEdit(){document.getElementById("editorPanel").classList.add("hidden");document.getElementById("articleForm").reset();currentArticle=null}
 async function signOut(){await db.auth.signOut();location.reload()}
 document.getElementById("loginForm").addEventListener("submit",login);
+document.getElementById("forgotForm").addEventListener("submit",sendPasswordReset);
+document.getElementById("recoveryForm").addEventListener("submit",updatePassword);
 document.getElementById("articleForm").addEventListener("submit",saveArticle);
+db.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY")showRecovery()});
 db.auth.getSession().then(async ({data})=>{if(data.session){currentUser=data.session.user;currentProfile=await getProfile();if(currentProfile && currentProfile.role!=="pending")showDashboard();else await db.auth.signOut()}});
 </script>
 </body>
