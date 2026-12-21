@@ -22,7 +22,10 @@
     <div class="form-row"><label for="email">Email address</label><input id="email" type="email" autocomplete="username" placeholder="you@5thwilmslow.co" required></div>
     <div class="form-row"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
     <button class="button" type="submit">SIGN IN</button>
-    <div style="margin-top:14px"><a href="#forgot" onclick="showForgotPassword()" style="color:var(--purple);font-weight:800">Forgot your password?</a></div>
+    <div style="margin-top:14px;display:flex;gap:16px;flex-wrap:wrap">
+      <a href="#forgot" onclick="showForgotPassword()" style="color:var(--purple);font-weight:800">Forgot your password?</a>
+      <a href="#magic" onclick="showMagicLink()" style="color:var(--purple);font-weight:800">Sign in with a magic link</a>
+    </div>
     <div id="loginMessage" class="message"></div>
   </form>
 </div>
@@ -36,6 +39,18 @@
     <button class="button" type="submit">SEND RESET LINK</button>
     <button class="button secondary" type="button" onclick="showLogin()">BACK TO LOGIN</button>
     <div id="forgotMessage" class="message"></div>
+  </form>
+</div>
+
+<div id="magicPanel" class="panel auth-box hidden">
+  <div class="eyebrow" style="color:var(--purple);font-weight:900;letter-spacing:2px;text-transform:uppercase">Passwordless sign in</div>
+  <h1>Magic link</h1>
+  <p class="muted" style="margin-bottom:25px">Enter your staff email address and we'll send you a one-time sign-in link. This only works for existing staff accounts.</p>
+  <form id="magicForm">
+    <div class="form-row"><label for="magicEmail">Email address</label><input id="magicEmail" type="email" autocomplete="email" placeholder="you@5thwilmslow.co" required></div>
+    <button class="button" type="submit">SEND MAGIC LINK</button>
+    <button class="button secondary" type="button" onclick="showLogin()">BACK TO LOGIN</button>
+    <div id="magicMessage" class="message"></div>
   </form>
 </div>
 
@@ -129,9 +144,10 @@ const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let currentUser=null,currentProfile=null,currentArticle=null;
 
 function msg(id,text,error=false){const el=document.getElementById(id);el.textContent=text;el.className="message"+(error?" error":"")}
-function showLogin(){document.getElementById("loginPanel").classList.remove("hidden");document.getElementById("forgotPanel").classList.add("hidden");document.getElementById("recoveryPanel").classList.add("hidden");document.getElementById("email").focus()}
-function showForgotPassword(){document.getElementById("loginPanel").classList.add("hidden");document.getElementById("forgotPanel").classList.remove("hidden");document.getElementById("recoveryPanel").classList.add("hidden");document.getElementById("forgotEmail").value=document.getElementById("email").value.trim().toLowerCase();document.getElementById("forgotMessage").textContent="";document.getElementById("forgotEmail").focus()}
-function showRecovery(){document.getElementById("loginPanel").classList.add("hidden");document.getElementById("forgotPanel").classList.add("hidden");document.getElementById("recoveryPanel").classList.remove("hidden");document.getElementById("recoveryMessage").textContent=""}
+function showLogin(){document.getElementById("loginPanel").classList.remove("hidden");document.getElementById("forgotPanel").classList.add("hidden");document.getElementById("magicPanel").classList.add("hidden");document.getElementById("recoveryPanel").classList.add("hidden");document.getElementById("email").focus()}
+function showForgotPassword(){document.getElementById("loginPanel").classList.add("hidden");document.getElementById("forgotPanel").classList.remove("hidden");document.getElementById("magicPanel").classList.add("hidden");document.getElementById("recoveryPanel").classList.add("hidden");document.getElementById("forgotEmail").value=document.getElementById("email").value.trim().toLowerCase();document.getElementById("forgotMessage").textContent="";document.getElementById("forgotEmail").focus()}
+function showMagicLink(){document.getElementById("loginPanel").classList.add("hidden");document.getElementById("forgotPanel").classList.add("hidden");document.getElementById("magicPanel").classList.remove("hidden");document.getElementById("recoveryPanel").classList.add("hidden");document.getElementById("magicEmail").value=document.getElementById("email").value.trim().toLowerCase();document.getElementById("magicMessage").textContent="";document.getElementById("magicEmail").focus()}
+function showRecovery(){document.getElementById("loginPanel").classList.add("hidden");document.getElementById("forgotPanel").classList.add("hidden");document.getElementById("magicPanel").classList.add("hidden");document.getElementById("recoveryPanel").classList.remove("hidden");document.getElementById("recoveryMessage").textContent=""}
 function slugify(s){return s.toLowerCase().trim().replace(/[^a-z0-9\s-]/g,"").replace(/\s+/g,"-").replace(/-+/g,"-").slice(0,200)+"-"+Date.now().toString(36)}
 function escapeHtml(v){const d=document.createElement("div");d.textContent=v||"";return d.innerHTML}
 function roleLabel(r){return ({pending:"Pending",admin:"Administrator",group_leader:"Group Leader",beavers_leader:"Beavers Leader",cubs_leader:"Cubs Leader",scouts_leader:"Scouts Leader"})[r]||r}
@@ -150,6 +166,14 @@ async function sendPasswordReset(e){
  const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo});
  if(error){msg("forgotMessage","Could not send the reset link. Error code: E1003 · "+error.message,true);return}
  msg("forgotMessage","If that email belongs to a staff account, a reset link has been sent. Check your inbox.");
+}
+async function sendMagicLink(e){
+ e.preventDefault();msg("magicMessage","Sending magic link...");
+ const email=document.getElementById("magicEmail").value.trim().toLowerCase();
+ const redirectTo=window.location.origin+window.location.pathname;
+ const {error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:redirectTo,shouldCreateUser:false}});
+ if(error){console.error("Magic link failed:",error);msg("magicMessage","Could not send the magic link. Error code: E1003 · "+error.message,true);return}
+ msg("magicMessage","If that email belongs to a staff account, a magic link has been sent. Check your inbox.");
 }
 async function updatePassword(e){
  e.preventDefault();
@@ -347,9 +371,18 @@ function cancelEdit(){document.getElementById("editorPanel").classList.add("hidd
 async function signOut(){await db.auth.signOut();location.reload()}
 document.getElementById("loginForm").addEventListener("submit",login);
 document.getElementById("forgotForm").addEventListener("submit",sendPasswordReset);
+document.getElementById("magicForm").addEventListener("submit",sendMagicLink);
 document.getElementById("recoveryForm").addEventListener("submit",updatePassword);
 document.getElementById("articleForm").addEventListener("submit",saveArticle);
-db.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY")showRecovery()});
+db.auth.onAuthStateChange(async (event,session)=>{
+ if(event==="PASSWORD_RECOVERY"){showRecovery();return}
+ if(event==="SIGNED_IN" && session && !currentUser){
+   currentUser=session.user;
+   currentProfile=await getProfile();
+   if(currentProfile && currentProfile.role!=="pending"){showDashboard();}
+   else{await db.auth.signOut();showLogin();msg("loginMessage","This account is not currently authorised for the staff dashboard. Error code: E1004",true);}
+ }
+});
 db.auth.getSession().then(async ({data})=>{if(data.session){currentUser=data.session.user;currentProfile=await getProfile();if(currentProfile && currentProfile.role!=="pending")showDashboard();else await db.auth.signOut()}});
 </script>
 </body>
