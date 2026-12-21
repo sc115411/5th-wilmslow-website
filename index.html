@@ -13,6 +13,21 @@
 
   <link rel="icon" type="image/png" href="scouts-fleur-de-lis.png">
 
+  <script>
+(function(){
+  const hash=window.location.hash;
+  if(!hash)return;
+  const params=new URLSearchParams(hash.slice(1));
+  const authType=params.get("type");
+  const hasAuthToken=params.has("access_token")||params.has("code")||params.has("token_hash");
+  if(hasAuthToken && (authType==="recovery" || authType==="magiclink" || authType==="email" || params.has("error"))){
+    const target=new URL("staff.html",window.location.href);
+    target.hash=hash;
+    window.location.replace(target.href);
+  }
+})();
+</script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800;900&display=swap" rel="stylesheet">
